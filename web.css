@@ -1,0 +1,11 @@
+/* Aggiunte per la versione installabile */
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);box-sizing:border-box}
+header{top:env(safe-area-inset-top)}
+#web{display:none;flex:none;background:var(--carta);color:var(--seppia);padding:10px 16px 14px;border-top:1px solid #2b1a0c33}
+[data-v=casa] #web{display:block}
+#web div{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#web button{border-color:var(--seppia);color:var(--seppia);background:none}
+#web [hidden]{display:none}
+#web p{margin:0 auto 10px;max-width:60ch;text-align:center}
+#webstato:empty{display:none}#web #webstato{margin:10px auto 0}
+@media(max-width:811px){#casa{flex:1 0 auto}.foglio{min-height:0}body:not(.scelta) #giro{display:none}#web{border:0}}

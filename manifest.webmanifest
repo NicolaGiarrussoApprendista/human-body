@@ -1,0 +1,30 @@
+{
+ "name": "Human Body",
+ "short_name": "Human Body",
+ "description": "Atlante interattivo del corpo umano in 3D, con massaggi guidati e quiz.",
+ "lang": "it",
+ "id": "./",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#e6cb95",
+ "theme_color": "#e6cb95",
+ "icons": [
+  {
+   "src": "icone/192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icone/512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icone/maschera.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
