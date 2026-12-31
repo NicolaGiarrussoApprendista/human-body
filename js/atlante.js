@@ -1,24 +1,82 @@
 // Atlante: elenco, modello 3D e scheda della struttura scelta.
 import { TOCCO, TIPI, durata, nodiDi, perStruttura, MASSAGGI } from './massaggi.js';
 import { D, SISTEMI, STRATI, ZONE, PERCORSI, bambini, meshDi, nome, lato, dove, facolt, sistemaDi, sis, inZona, piatto, esc, maiusc } from './dati.js';
+import { sezioni, trovaVia, trovaZona, TINTE } from './sezioni.js';
 import { segnaRisposta } from './memoria.js';
 const $ = i => document.getElementById(i);
-export const A = { sis: 'muscoli', strati: {}, sel: -1, solo: false, via: [], zona: null, giro: null, mas: null, inserzioni: false, parte: 'a', sfida: null, alta: null };
+export const A = { sis: 'muscoli', strati: {}, sel: -1, solo: false, via: [], zona: null, giro: null, mas: null, inserzioni: false, parte: 'a', sfida: null, alta: null, liv: [], lato: 0, completo: false };
 let S, vaiImpara;
 const dietro = /posterior|dorsal|dorsi|gluteal|gluteus|trapezius|rhomboid|spin|calcaneal|soleus|gastrocnemius|biceps femoris|semi(tend|memb)|erector|longissimus|iliocostalis|occipital|lumbar|sacr|triceps|infraspin|supraspin|teres|popliteal|scapul|vertebra|coccyx|kidney|multifid|splenius|extensor (carpi|digit|indicis|pollicis)|back|piriformis|sciatic|olecran|anconeus/i, davanti = /tibialis anterior|extensor (digitorum|hallucis) (longus|brevis)$|subscapularis|anterior|transversospinalis|sphenoid/i;
 export const verso = i => { const e = nome(i).en, l = D.nodes[i][2], x = l === 1 ? .45 : l === 2 ? -.45 : .15; return dietro.test(e) && !davanti.test(e) ? [x, .1, -1] : /plantar|sole\b|plantae/i.test(e) ? [x, -1, .5] : [x, .1, 1]; };
 export const qualita = s => A.alta === true ? 'alta' : A.alta === false ? 'leggera' : (innerWidth < 760 || s === 'muscular') ? 'leggera' : 'alta';
 const strato = k => k === 'organi' ? D.organi : k === 'fasce' ? D.fasce : sis(k).mesh;
 const modoStrato = k => A.strati[k] ?? 0;
+const mioStrato = () => A.strati[A.sis] !== 0;
+
+// livelli: si entra in una sezione colorata alla volta, fino ai singoli nomi
+const qui = () => A.liv.reduce((q, j) => q.figli[j], sezioni(A.sis));
+const esplora = () => A.sel < 0 && !A.mas && !A.giro;
+const delLato = f => f.nodi.filter(i => !A.lato || !D.nodes[i][2] || D.nodes[i][2] === A.lato);
+let colori = new Map();
+function vaiA(v, l = 0) {
+  A.liv = v; const n = qui().nodi, laterale = v.length && n.every(i => D.nodes[i][2]) && n.reduce((s, i) => s + Math.abs(D.box[D.nodes[i][3]][0]), 0) / n.length > 60;
+  A.lato = laterale ? l || A.lato || 1 : 0;
+}
+function entra(j, l) {
+  if (!mioStrato()) delete A.strati[A.sis]; const f = qui().figli[j]; if (!f) return;
+  if (f.foglia) { scegli(f.nodi.find(i => D.nodes[i][2] === (l || A.lato || 1)) ?? f.nodi[0], { vola: true, rivela: true }); mostraLato('scheda', 'mezzo'); return; }
+  vaiA([...A.liv, j], l); mostraLivello();
+}
+function mostraLivello() { A.sel = -1; A.solo = false; A.inserzioni = false; A.sfida = null; ridipingi(true); scheda(); elenco(); $('lista').scrollTop = 0; inquadraTutto(); }
+function risali(n) { chiudiMassaggio(); A.giro = null; if (n === undefined) { if (A.sel < 0) vaiA(A.liv.slice(0, -1)); } else vaiA(A.liv.slice(0, n)); mostraLivello(); }
+function sentiero() {
+  const el = $('sentiero'), v = [sezioni(A.sis)]; for (const j of A.liv) v.push(v[v.length - 1].figli[j]); el.hidden = !!A.mas || !!A.giro; if (el.hidden) return;
+  if (v.length < 2 && A.sel < 0) { el.innerHTML = '<p>Tocca una parte colorata per entrare</p>'; return; }
+  el.innerHTML = '<button data-su="indietro" aria-label="Torna indietro di un livello">‹</button>' + v.map((q, n) => n === v.length - 1 && A.sel < 0 ? `<b>${esc(q.t)}</b>` : `<button data-su="${n}">${esc(q.t)}</button>`).join('<span>›</span>') + (A.sel < 0 ? A.lato ? `<button data-su="lato">Vai al lato ${A.lato === 1 ? 'destro' : 'sinistro'}</button>` : '' : `<span>›</span><b>${esc(nome(A.sel).it)}</b>`);
+  el.scrollLeft = 9999;
+}
+// targhette: i nomi delle sezioni accanto al corpo, collegati da una linea
+const T = { v: [], rifai: true };
+const breve = t => maiusc(t.replace(/^Muscol[oi] /, ''));
+function targhe() {
+  const el = $('targhe'); if (document.body.dataset.v !== 'atlante') return;
+  const spente = !esplora() || !mioStrato() || !colori.size; el.hidden = spente; if (spente) { T.rifai = true; return; }
+  el.classList.toggle('via', !!S.volo); if (S.volo) { T.rifai = true; return; }
+  const su = $('alto').offsetTop + $('alto').offsetHeight + 8, giu = S.h - $('barra').offsetHeight - 18, punto = b => S.proietta(b);
+  if (T.rifai) {
+    T.rifai = false; const f = qui().figli, posti = Math.max(1, Math.floor((giu - su) / 40)) * 2;
+    let v = f.map((q, j) => {
+      const n = delLato(q), ancora = l => { const w = n.filter(i => D.nodes[i][2] === l).map(i => D.box[D.nodes[i][3]]); if (!w.length) return null; const c = [0, 1, 2].map(e => w.reduce((s, b) => s + b[e], 0) / w.length); return [w.reduce((a, b) => Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]) < Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]) ? b : a), l]; };
+      const c = ancora(0), p = c ? [c] : [ancora(1), ancora(2)].filter(Boolean); return { q, j, p, peso: q.foglia ? D.box[D.nodes[n[0]][3]][3] : 1e4 + q.n };
+    });
+    const fuori = v.length - posti; if (fuori > 0) v = v.sort((a, b) => b.peso - a.peso).slice(0, posti - 1); $('altri').hidden = fuori <= 0; $('altri').textContent = `Altri ${fuori + 1} nell'elenco`;
+    const x = a => punto(a[0])[0], soli = v.filter(t => t.p.length === 1).sort((a, b) => x(a.p[0]) - x(b.p[0])); let sx = 0, dx = 0;
+    soli.forEach((t, k) => { t.a = t.p[0]; t.des = k >= soli.length / 2; t.des ? dx++ : sx++; });
+    v.filter(t => t.p.length > 1).sort((a, b) => punto(a.p[0][0])[1] - punto(b.p[0][0])[1]).forEach(t => { t.des = dx < sx; t.des ? dx++ : sx++; t.p.sort((a, b) => x(a) - x(b)); t.a = t.p[t.des ? 1 : 0]; });
+    $('nomi').innerHTML = v.map(t => `<button data-j="${t.j}" data-l="${t.a[1]}" class="${t.des ? 'des' : ''}" style="--c:${TINTE[t.j % TINTE.length]}">${esc(breve(t.q.t))}</button>`).join('');
+    [...$('nomi').children].forEach((b, k) => { v[k].b = b; v[k].h = b.offsetHeight; v[k].w = b.offsetWidth; }); T.v = v;
+  }
+  let linee = '';
+  for (const des of [false, true]) {
+    const c = T.v.filter(t => t.des === des); for (const t of c) t.xy = punto(t.a[0]); c.sort((a, b) => a.xy[1] - b.xy[1]);
+    let y = su; for (const t of c) { t.y = Math.max(y, t.xy[1] - t.h / 2); y = t.y + t.h + 5; }
+    y = giu; for (const t of [...c].reverse()) { t.y = Math.min(t.y, y - t.h); y = t.y - 5; }
+    for (const t of c) { t.b.style.top = t.y + 'px'; const x = des ? S.w - 8 - t.w : 8 + t.w, k = TINTE[t.j % TINTE.length]; linee += `<path d="M${x} ${t.y + t.h / 2}L${t.xy[0]} ${t.xy[1]}" stroke="${k}"/><circle cx="${t.xy[0]}" cy="${t.xy[1]}" r="4" fill="${k}"/>`; }
+  }
+  $('linee').innerHTML = linee;
+}
 
 export function avvia(scena, impara) {
   S = scena; vaiImpara = impara;
   $('sistema').innerHTML = SISTEMI.map(s => `<option value="${s.k}">${s.x}</option>`).join('');
   $('sistema').onchange = e => apri(e.target.value, A.zona);
-  $('strati').innerHTML = STRATI.map(([k, t]) => `<button data-k="${k}"><i></i>${t}</button>`).join('');
-  $('strati').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.k; A.strati[k] = [1, 2, 0][modoStrato(k)]; ridipingi(true); };
+  $('strati').onclick = e => { const b = e.target.closest('button'); if (b?.dataset.k) tocca(b.dataset.k); else if (b) { const v = velati(); for (const k of altri()) A.strati[k] = v ? 2 : 1; ridipingi(true); } };
+  $('sentiero').onclick = e => { const b = e.target.closest('button'); if (!b) return; const q = b.dataset.su; if (q === 'indietro') risali(); else if (q === 'lato') { A.lato = 3 - A.lato; mostraLivello(); } else risali(+q); };
+  $('nomi').onclick = e => { const b = e.target.closest('button'); if (b) entra(+b.dataset.j, +b.dataset.l); };
+  $('altri').onclick = () => mostraLato('elenco', 'mezzo'); $('completo').onclick = () => { A.completo = !A.completo; elenco(); };
+  S.dopo = targhe; S.mossa = giu => { if (!giu) { T.rifai = true; S.sporca(); } };
   $('albero').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i;
+    const b = e.target.closest('button'); if (!b) return; if (b.dataset.j) { entra(+b.dataset.j); return; } const i = +b.dataset.i;
     if (b.classList.contains('apri')) { const l = b.closest('li'), giu = l.classList.toggle('giu'); b.setAttribute('aria-expanded', giu); if (giu && !l.querySelector('ul')) l.insertAdjacentHTML('beforeend', ramo(bambini[i])); return; }
     scegli(i, { vola: true, rivela: true }); mostraLato('scheda', 'mezzo');
   };
@@ -33,29 +91,48 @@ export function avvia(scena, impara) {
   addEventListener('pointerup', e => { if (y0 === null) return; const d = e.clientY - y0; y0 = null; if (Math.abs(d) < 24) return; trascinato = true; setTimeout(() => { trascinato = false; }, 60); const l = ['basso', 'mezzo', 'alto']; livello(l[Math.max(0, Math.min(2, l.indexOf($('atlante').dataset.foglio) - Math.sign(d)))]); });
   addEventListener('pointercancel', () => { y0 = null; });
   $('cerca').addEventListener('focus', () => { if (innerWidth < 900) livello('alto'); });
-  tocchi(S.c, (x, y) => { if (document.body.dataset.v !== 'atlante') return; const m = S.tocca(x, y); if (m < 0) return; const i = D.perMesh[m]; if (A.scava) { A.via.push(meshDi(i)); ridipingi(); return; } scegli(i); mostraLato('scheda'); });
-  let ultimo = 0; S.c.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons || document.body.dataset.v !== 'atlante') return; const t = performance.now(); if (t - ultimo < 60) return; ultimo = t; const m = S.tocca(e.clientX, e.clientY); S.accarezza(m); const f = $('fumetto'); S.c.style.cursor = m >= 0 ? 'pointer' : ''; if (m < 0) { f.hidden = true; return; } const i = D.perMesh[m]; f.textContent = nome(i).it + (lato(i) ? ' · ' + dove(i) : ''); f.hidden = false; const b = S.c.getBoundingClientRect(); f.style.left = Math.min(e.clientX - b.left + 14, b.width - f.offsetWidth - 8) + 'px'; f.style.top = Math.max(8, e.clientY - b.top - 34) + 'px'; });
+  tocchi(S.c, (x, y) => { if (document.body.dataset.v !== 'atlante') return; const m = S.tocca(x, y); if (m < 0) return; const i = D.perMesh[m]; if (A.scava) { A.via.push(meshDi(i)); ridipingi(); return; } if (esplora() && colori.has(m)) { entra(colori.get(m), D.nodes[i][2]); return; } scegli(i); mostraLato('scheda'); });
+  let ultimo = 0; S.c.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons || document.body.dataset.v !== 'atlante') return; const t = performance.now(); if (t - ultimo < 60) return; ultimo = t; const m = S.tocca(e.clientX, e.clientY); S.accarezza(m); const f = $('fumetto'); S.c.style.cursor = m >= 0 ? 'pointer' : ''; if (m < 0) { f.hidden = true; return; } const i = D.perMesh[m]; f.textContent = esplora() && colori.has(m) ? qui().figli[colori.get(m)].t : nome(i).it + (lato(i) ? ' · ' + dove(i) : ''); f.hidden = false; const b = S.c.getBoundingClientRect(); f.style.left = Math.min(e.clientX - b.left + 14, b.width - f.offsetWidth - 8) + 'px'; f.style.top = Math.max(8, e.clientY - b.top - 34) + 'px'; });
   S.c.addEventListener('pointerleave', () => { $('fumetto').hidden = true; S.accarezza(-1); });
-  addEventListener('keydown', e => { if (document.body.dataset.v !== 'atlante' || /INPUT|SELECT/.test(e.target.tagName)) return; if (e.key === 'Escape') ritorna(); if (A.mas && A.sel < 0 && e.key === 'ArrowRight') passoMassaggio(1); if (A.mas && A.sel < 0 && e.key === 'ArrowLeft') passoMassaggio(-1); if (A.giro && e.key === 'ArrowRight') passo(1); if (A.giro && e.key === 'ArrowLeft') passo(-1); });
+  addEventListener('keydown', e => { if (document.body.dataset.v !== 'atlante' || /INPUT|SELECT/.test(e.target.tagName)) return; if (e.key === 'Escape') risali(); if (A.mas && A.sel < 0 && e.key === 'ArrowRight') passoMassaggio(1); if (A.mas && A.sel < 0 && e.key === 'ArrowLeft') passoMassaggio(-1); if (A.giro && e.key === 'ArrowRight') passo(1); if (A.giro && e.key === 'ArrowLeft') passo(-1); });
 }
 export function tocchi(c, f) { let g = null; c.addEventListener('pointerdown', e => { g = e.isPrimary ? [e.clientX, e.clientY, performance.now()] : null; }); c.addEventListener('pointerup', e => { if (g && Math.hypot(e.clientX - g[0], e.clientY - g[1]) < 7 && performance.now() - g[2] < 600) f(e.clientX, e.clientY, e); g = null; }); }
+// un tocco accende o spegne uno strato, anche quello dell'apparato aperto
+const altri = () => STRATI.map(s => s[0]).filter(k => k !== A.sis && modoStrato(k));
+const velati = () => altri().some(k => modoStrato(k) === 1);
+function tocca(k) {
+  const mio = k === A.sis, acceso = mio ? mioStrato() : modoStrato(k) > 0;
+  if (acceso) { A.strati[k] = 0; const m = A.sel >= 0 ? meshDi(A.sel)[0] : -1; if (m >= 0 && (mio ? sis(k).mesh : strato(k)).includes(m)) { A.sel = -1; A.solo = false; A.inserzioni = false; A.giro = null; scheda(); segna(); elenco(); } }
+  else A.strati[k] = mio ? 2 : /pelle|fasce/.test(k) || (altri().length && altri().every(x => modoStrato(x) === 1)) ? 1 : 2;
+  ridipingi(true);
+}
+function mettiStrati() {
+  const l = [STRATI.find(s => s[0] === A.sis) || [A.sis, sis(A.sis).t], ...STRATI.filter(s => s[0] !== A.sis)];
+  $('strati').innerHTML = l.map(([k, t]) => { const q = k === A.sis ? (mioStrato() ? 2 : 0) : modoStrato(k); return `<button data-k="${k}" data-m="${q}" aria-pressed="${q > 0}" title="${['Tocca per mostrare', 'In trasparenza, tocca per togliere', 'Tocca per togliere'][q]}"><i></i>${t}</button>`; }).join('') + `<button aria-pressed="${velati()}"${altri().length ? '' : ' disabled'} title="Rende trasparenti gli altri strati">Trasparenza</button>`;
+}
 function livello(f) { const era = $('atlante').dataset.foglio; $('atlante').dataset.foglio = f; if (era !== f && S.w && innerWidth < 900) { S.misura(); if (A.sel < 0 && !A.mas) inquadraTutto(); } $('foglio').setAttribute('aria-expanded', f !== 'basso'); }
 function mostraLato(l, foglio) { if (foglio) livello(foglio); $('atlante').dataset.lato = l; document.querySelectorAll('#linguette [data-l]').forEach(b => b.setAttribute('aria-selected', b.dataset.l === l)); }
 
 export async function apri(k, zona = null, i = -1) {
-  chiudiMassaggio(); A.sis = k; A.zona = zona; A.sel = -1; A.solo = false; A.via = []; A.giro = null; A.inserzioni = false; A.scava = false; A.strati = { ...(sis(k).base || {}) };
+  chiudiMassaggio(); A.sis = k; A.zona = zona; A.liv = []; A.lato = 0; A.completo = false; A.sel = -1; A.solo = false; A.via = []; A.giro = null; A.inserzioni = false; A.scava = false; A.strati = { ...(sis(k).base || {}) };
   if (sis(k).fem) A.strati = {};
+  const v = zona && trovaZona(k, zona.z); if (v) { vaiA(v, zona.l); A.zona = null; }
   $('sistema').value = k; $('cerca').value = ''; $('strati').hidden = !!sis(k).fem; mostraLato(i >= 0 ? 'scheda' : 'elenco', i >= 0 ? 'mezzo' : 'basso'); elenco(); scheda();
   S.stato(() => { }); inquadraTutto(true);
   await ridipingi(true); if (i >= 0) scegli(i, { vola: true, rivela: true });
 }
 function inquadraTutto(subito) {
   const s = sis(A.sis), z = A.zona && ZONE[A.zona.z];
+  if (A.liv.length && !A.zona) {
+    const n = delLato(qui()), d = [0, 0, 0]; for (const i of n) verso(i).forEach((x, e) => { d[e] += x / n.length; });
+    const dir = Math.hypot(d[1], d[2]) < .45 ? [A.lato === 2 ? -.7 : .7, .1, .8] : [A.lato ? d[0] : .1, d[1], d[2]];
+    S.inquadra(n.map(i => D.nodes[i][3]), { largo: S.w < 600 ? 1.5 : 1.3, dir, subito }); return;
+  }
   if (z) { const v = A.zona.l === 2 ? -1 : 1; S.vola([(z[1] + z[3]) / 2 * v, (z[2] + z[4]) / 2, 0], Math.hypot(z[3] - z[1], z[4] - z[2]) / 2 + z[5] * 1.15, [0, .05, 1], subito); return; }
-  if (['pelle', 'muscoli', 'ossa', 'giunture', 'nervi', 'cuore', 'linfa'].includes(A.sis)) { const k = Math.min(1.6, S.h / Math.max(120, S.h - $('strati').offsetHeight - $('barra').offsetHeight - 26)); S.vola([0, .87, .02], .9 * k, [0, .03, 1], subito, .37, .1); }
+  if (['pelle', 'muscoli', 'ossa', 'giunture', 'nervi', 'cuore', 'linfa'].includes(A.sis)) { const k = Math.min(1.6, S.h / Math.max(120, S.h - $('alto').offsetHeight - $('barra').offsetHeight - 26)); S.vola([0, .87, .02], .9 * k, [0, .03, 1], subito, .37, .1); }
   else if (s.fem) S.vola([0, 1.02, 0], .42, [.35, .05, 1], subito); else S.inquadra(s.mesh, { largo: 1.15, dir: [.3, .05, 1], subito });
 }
-function ritorna() { chiudiMassaggio(); A.sel = -1; A.solo = false; A.inserzioni = false; A.giro = null; A.via = []; ridipingi(true); scheda(); inquadraTutto(); segna(); }
+function ritorna() { if (A.sel < 0) { A.liv = []; A.lato = 0; } chiudiMassaggio(); A.sel = -1; A.solo = false; A.inserzioni = false; A.giro = null; A.via = []; ridipingi(true); scheda(); elenco(); inquadraTutto(); segna(); }
 
 // colora il modello secondo sistema, strati, scelta e parti tolte
 let turno = 0;
@@ -67,22 +144,23 @@ export async function ridipingi(carica) {
   const dipingi = () => {
     if (document.body.dataset.v !== 'atlante') return;
     const scelti = new Set(A.sel >= 0 ? meshDi(A.sel) : g ? g.oro : []), via = new Set(A.via.flat()), nv = A.inserzioni === 'n' && A.sel >= 0 ? nerviDi(A.sel) : [], at = A.inserzioni && A.inserzioni !== 'n' && A.sel >= 0 ? D.att[D.nodes[A.sel][0]] : null, l = A.sel >= 0 ? D.nodes[A.sel][2] : 0, fem = sis(A.sis).fem;
+    colori = new Map(); if (esplora() && !A.zona && mioStrato()) qui().figli.forEach((f, j) => delLato(f).forEach(i => colori.set(D.nodes[i][3], j)));
     S.velo.forza.value = A.solo && A.sis === 'muscoli' ? .4 : 1;
     S.stato(metti => {
       const modo = new Map();
-      for (const [k] of STRATI) { const q = modoStrato(k); if (q) for (const m of strato(k)) if (!facolt(D.perMesh[m]) && (k === 'fasce' || !D.velanti.has(m))) modo.set(m, q); }
-      for (const m of sis(A.sis).mesh) { const i = D.perMesh[m]; if (facolt(i) || D.velanti.has(m)) continue; modo.set(m, A.solo ? 1 : fem && !/uter|ovar|fallop|vagin|breast/.test(D.fem[m - 4000].k.replace('ureter', '')) ? 1 : 2); }
+      for (const [k] of STRATI) { const q = k === A.sis ? 0 : modoStrato(k); if (q) for (const m of strato(k)) if (!facolt(D.perMesh[m]) && (k === 'fasce' || !D.velanti.has(m))) modo.set(m, q); }
+      if (mioStrato()) for (const m of sis(A.sis).mesh) { const i = D.perMesh[m]; if (facolt(i) || D.velanti.has(m)) continue; modo.set(m, A.solo || (colori.size && !colori.has(m)) ? 1 : fem && !/uter|ovar|fallop|vagin|breast/.test(D.fem[m - 4000].k.replace('ureter', '')) ? 1 : 2); }
       if (A.solo && !at) for (const [m, q] of modo) if (q === 2) modo.set(m, 1);
-      if (at) for (const m of sis('ossa').mesh) modo.set(m, 2);
+      if (at && A.strati.ossa !== 0) for (const m of sis('ossa').mesh) modo.set(m, 2);
       for (const m of via) modo.delete(m);
       for (const m of scelti) modo.set(m, 2);
-      for (const [m, q] of modo) metti(m, q, scelti.has(m) && q === 2 && !nv.length ? 1 : 0);
+      for (const [m, q] of modo) metti(m, q, scelti.has(m) && q === 2 && !nv.length ? 1 : 0, colori.has(m) && q === 2 ? colori.get(m) % TINTE.length + 1 : 0);
       for (const m of nv) metti(m, 2, 8);
       if (g) for (const m of g.rosso) metti(m, 2, g.sopra.has(m) ? 7 : 6);
       if (at) for (const [q, c] of [['o', 9], ['i', 10]]) if (q === A.inserzioni) for (const [m, s] of at[q]) if (!s || !l || s === l) metti(m, 2, c);
     });
-    document.querySelectorAll('#strati button').forEach(b => { const q = b.dataset.k === A.sis || (A.sis === 'sensi' && 0) ? 2 : modoStrato(b.dataset.k); b.dataset.m = q; b.disabled = b.dataset.k === A.sis; b.title = ['nascosto', 'in trasparenza', 'visibile'][q]; b.setAttribute('aria-label', b.textContent + ': ' + b.title); });
-    $('annulla').disabled = !A.via.length; $('scava').setAttribute('aria-pressed', !!A.scava); $('togliscelta').hidden = A.sel < 0 && !A.mas && !A.via.length; $('fine').textContent = A.alta === true || (A.alta === null && qualita(sis(A.sis).u[0]?.split('.')[0]) === 'alta') ? 'Dettaglio alto' : 'Dettaglio leggero';
+    mettiStrati(); sentiero(); T.rifai = true;
+    $('annulla').disabled = !A.via.length; $('scava').setAttribute('aria-pressed', !!A.scava); $('togliscelta').hidden = A.sel < 0 && !A.mas && !A.via.length && !A.liv.length; $('fine').textContent = A.alta === true || (A.alta === null && qualita(sis(A.sis).u[0]?.split('.')[0]) === 'alta') ? 'Dettaglio alto' : 'Dettaglio leggero';
   };
   dipingi();
   if (carica) { try { await S.servi([...servono], qualita, (a, t) => attesa(a, t)); attesa(1, 1); } catch (e) { $('attesa').hidden = false; $('attesa').textContent = 'Il modello non si è caricato. Controlla la connessione e riapri l\'apparato.'; return; } if (mio === turno) dipingi(); }
@@ -92,7 +170,7 @@ export function attesa(a, t) { const e = $('attesa'); e.hidden = a >= t; if (a <
 const riga = i => { const n = nome(i), q = bambini[i].length; return `<li${''}><div>${q ? `<button class="apri" data-i="${i}" aria-expanded="false" aria-label="Apri ${esc(n.it)}"></button>` : ''}<button class="nome${q ? ' gruppo' : ''}" data-i="${i}">${esc(n.it)}${lato(i) ? `<small>${dove(i)}</small>` : ''}</button></div></li>`; };
 const ramo = l => `<ul>${l.map(riga).join('')}</ul>`;
 function elenco() {
-  const q = piatto($('cerca').value.trim()), z = $('zona'), a = $('albero'); z.hidden = !A.zona; if (A.zona) z.textContent = ZONE[A.zona.z][0] + ' ×'; $('dovunque').hidden = !q;
+  const q = piatto($('cerca').value.trim()), z = $('zona'), a = $('albero'); z.hidden = !A.zona; if (A.zona) z.textContent = ZONE[A.zona.z][0] + ' ×'; $('dovunque').hidden = !q; $('completo').hidden = !!q || !!A.zona; $('completo').textContent = A.completo ? 'Torna alle sezioni' : 'Elenco completo';
   if (q) {
     const tutto = $('cercaTutto').checked, r = [], visti = new Set(), pa = q.split(/\s+/);
     const fuori = new Set(discendenti(D.ids.insertions)), nudo = t => piatto(t).replace(/^(muscol[oi]|osso|nervo|arteria|vena) /, '');
@@ -106,6 +184,10 @@ function elenco() {
     const v = sis(A.sis).r.flatMap(discendenti).filter(i => { const m = D.nodes[i][3]; return m >= 0 && D.box[m] && inZona(A.zona.z, A.zona.l, D.box[m]); }).sort((x, y) => nome(x).it.localeCompare(nome(y).it, 'it'));
     $('conta').textContent = v.length + ' strutture in questa zona'; a.innerHTML = v.length ? ramo(v) : '<p>Nessuna struttura di questo apparato in questa zona. Tocca il nome della zona qui sopra per vedere tutto l\'apparato.</p>'; return;
   }
+  if (!A.completo) {
+    const l = qui(); $('conta').textContent = A.liv.length ? `${l.t}: ${l.n} nomi` : 'Dal grande al piccolo: scegli una sezione';
+    a.innerHTML = `<ul class="sez">${l.figli.map((f, j) => `<li><button class="nome" data-j="${j}"${f.foglia ? ` data-i="${f.nodi.find(i => D.nodes[i][2] === (A.lato || 1)) ?? f.nodi[0]}"` : ''}><i style="background:${TINTE[j % TINTE.length]}"></i><span>${esc(f.t)}</span>${f.foglia ? '' : `<small>${f.n} nomi ›</small>`}</button></li>`).join('')}</ul>`; segna(); return;
+  }
   const s = sis(A.sis), r = s.r.length === 1 ? bambini[s.r[0]] : s.r, u = new Set(s.r.flatMap(discendenti).filter(i => D.nodes[i][3] >= 0).map(i => D.nodes[i][0]));
   $('conta').textContent = `${u.size} strutture diverse nel modello`; a.innerHTML = ramo(r) + blocco(extra(false));
 }
@@ -116,8 +198,9 @@ const corpo = n => n.m ? `<dl>${['Origine', 'Inserzione', 'Innervazione', 'Azion
 
 export function scegli(i, { vola = false, rivela = false } = {}) {
   const s = sistemaDi(i); A.sel = i; A.inserzioni = false; A.parte = 'a'; A.sfida = null; if (rivela) A.solo = true;
-  if (s && s.k !== A.sis && !sis(A.sis).mesh.includes(meshDi(i)[0]) && rivela) { A.sis = s.k; $('sistema').value = s.k; A.strati = { ...(s.base || {}) }; $('strati').hidden = !!s.fem; A.via = []; }
-  ridipingi(true); scheda(); segna(); if (vola) S.inquadra(meshDi(i), { largo: bambini[i].length ? 1.15 : 1.7, dir: verso(i) });
+  if (s && s.k !== A.sis && !sis(A.sis).mesh.includes(meshDi(i)[0]) && rivela) { A.sis = s.k; $('sistema').value = s.k; A.strati = { ...(s.base || {}) }; $('strati').hidden = !!s.fem; A.via = []; A.liv = []; A.lato = 0; elenco(); }
+  const m0 = meshDi(i)[0], v = m0 === undefined ? null : trovaVia(A.sis, D.perMesh[m0]); if (v) { const era = A.liv.join(); vaiA(v, D.nodes[i][2]); if (era !== A.liv.join() && !$('cerca').value) elenco(); }
+  ridipingi(true); scheda(); segna(); if (vola) S.inquadra(meshDi(i), { largo: bambini[i].length ? 1.15 : 1.45, dir: verso(i) });
 }
 function segna() { document.querySelectorAll('#albero .nome').forEach(b => b.classList.toggle('ora', +b.dataset.i === A.sel)); }
 export function schedaHTML(i) {
@@ -128,7 +211,8 @@ function scheda(fermo) {
   const el = $('scheda'), i = A.sel; if (!fermo) el.scrollTop = 0; $('atlante').classList.toggle('vuota', i < 0 && !A.mas);
   document.querySelector('#linguette [data-l=scheda]').textContent = i >= 0 ? nome(i).it : A.mas ? A.mas.m.n : 'Scheda';
   if (i < 0 && A.mas) { schedaMassaggio(el); return; }
-  if (i < 0) { const s = sis(A.sis), n = s.r.length === 1 ? nome(s.r[0]) : { d: { sensi: 'Vista, udito ed equilibrio nel modello 3D; gusto, olfatto e tatto nelle schede in fondo all\'elenco.', nervi: nome(D.perEn['Nervous system & Sense organs'][0]).d, respiro: nome(D.perEn['Respiratory system'][0]).d, digerente: nome(D.perEn['Digestive system'][0]).d, ormoni: nome(D.perEn['Endocrine glands'][0]).d }[A.sis] }; el.innerHTML = `<h2>${s.x}</h2><p>${esc(n.d || '')}</p><p class="nota">Tocca una struttura sul modello, oppure cercala nell'elenco. Trascina per girare, usa due dita o la rotella per avvicinarti.</p><div class="az"><button class="pieno" data-a="impara">Mettiti alla prova</button><button data-a="caso">Sorprendimi</button></div>${s.fem ? '' : `<h3>Comincia da qui</h3><div class="gettoni">${unici(s.r.length === 1 ? bambini[s.r[0]] : s.r).slice(0, 12).map(k => `<button data-a="vai" data-i="${k}">${esc(nome(k).it)}</button>`).join('')}</div>`}${{ muscoli: 1, nervi: 1 }[A.sis] ? `<h3>Massaggi per questo apparato</h3>${legami(MASSAGGI.filter(m => (m.t === 'n') === (A.sis === 'nervi')))}` : ''}`; return; }
+  if (i < 0 && A.liv.length) { const q = qui(), d = typeof q.id === 'number' && D.names[q.id].d; el.innerHTML = `<h2>${esc(q.t)}</h2>${d ? `<p>${esc(d)}</p>` : ''}<p class="nota">${q.n} nomi in questa sezione. Toccane una parte per continuare.</p><div class="gettoni">${q.figli.map((f, j) => `<button data-a="sez" data-j="${j}">${esc(f.t)}</button>`).join('')}</div>`; return; }
+  if (i < 0) { const s = sis(A.sis), n = s.r.length === 1 ? nome(s.r[0]) : { d: { sensi: 'Vista, udito ed equilibrio nel modello 3D; gusto, olfatto e tatto nelle schede in fondo all\'elenco.', nervi: nome(D.perEn['Nervous system & Sense organs'][0]).d, respiro: nome(D.perEn['Respiratory system'][0]).d, digerente: nome(D.perEn['Digestive system'][0]).d, ormoni: nome(D.perEn['Endocrine glands'][0]).d }[A.sis] }; el.innerHTML = `<h2>${s.x}</h2><p>${esc(n.d || '')}</p><p class="nota">Tocca una struttura sul modello, oppure cercala nell'elenco. Trascina per girare, usa due dita o la rotella per avvicinarti.</p><div class="az"><button class="pieno" data-a="impara">Mettiti alla prova</button><button data-a="caso">Sorprendimi</button></div>${s.fem ? '' : `<h3>Comincia da qui</h3><div class="gettoni">${sezioni(s.k).figli.map((f, j) => `<button data-a="sez" data-j="${j}">${esc(f.t)}</button>`).join('')}</div>`}${{ muscoli: 1, nervi: 1 }[A.sis] ? `<h3>Massaggi per questo apparato</h3>${legami(MASSAGGI.filter(m => (m.t === 'n') === (A.sis === 'nervi')))}` : ''}`; return; }
   const n = nome(i), sp = i, pa = []; let p = D.nodes[i][1]; while (p >= 0) { pa.unshift(p); p = D.nodes[p][1]; }
   const altro = D.nodes[i][2] ? (D.perEn[n.en] || []).find(k => D.nodes[k][2] === 3 - D.nodes[i][2] && D.nodes[k][0] === D.nodes[i][0]) : null, g = A.giro;
   const figli = bambini[i], ha = meshDi(i).length;
@@ -146,6 +230,7 @@ function azioni(e) {
   const b = e.target.closest('button[data-a]'); if (!b) return; const a = b.dataset.a;
   if (a === 'torna') { A.sel = -1; A.inserzioni = false; passoMassaggio(0); segna(); } if (a === 'mPrima') passoMassaggio(-1); if (a === 'mDopo') passoMassaggio(1); if (a === 'tempo') cronometro();
   if (a === 'vai') { A.giro = null; scegli(+b.dataset.i, { vola: true, rivela: true }); }
+  if (a === 'sez') entra(+b.dataset.j);
   if (a === 'solo') { A.solo = !A.solo; ridipingi(); scheda(); }
   if (a === 'parte') { A.parte = b.dataset.q; mostraParte(); }
   if (a === 'caso') { const l = sis(A.sis).r.flatMap(discendenti).filter(k => D.nodes[k][3] >= 0 && !facolt(k)); scegli(l[Math.random() * l.length | 0], { vola: true, rivela: true }); }
@@ -164,7 +249,7 @@ function comandi(e) {
 }
 // visita guidata di un percorso, una struttura alla volta
 export async function visita(p) {
-  const v = unici(PERCORSI[p].nodi), s = sistemaDi(v[0]); await Promise.resolve(); chiudiMassaggio(); A.zona = null; A.via = []; A.sis = s.k; A.strati = { ...(s.base || {}) }; $('sistema').value = s.k; $('strati').hidden = false; $('cerca').value = ''; elenco(); A.giro = { p, k: 0, v }; mostraLato('scheda', 'mezzo'); passo(0);
+  const v = unici(PERCORSI[p].nodi), s = sistemaDi(v[0]); await Promise.resolve(); chiudiMassaggio(); A.zona = null; A.liv = []; A.lato = 0; A.via = []; A.sis = s.k; A.strati = { ...(s.base || {}) }; $('sistema').value = s.k; $('strati').hidden = false; $('cerca').value = ''; elenco(); A.giro = { p, k: 0, v }; mostraLato('scheda', 'mezzo'); passo(0);
 }
 function passo(d) { const g = A.giro; g.k = (g.k + d + g.v.length) % g.v.length; const r = g; scegli(g.v[g.k], { vola: true, rivela: true }); A.giro = r; scheda(); }
 
@@ -174,7 +259,7 @@ const VISTA = { d: [.2, .12, -1], f: [.2, .1, 1], s: [.15, -1, .45], l: [1, .12,
 function chiudiMassaggio() { if (A.mas) clearInterval(A.mas.timer); A.mas = null; }
 export function pausa() { const g = A.mas; if (g?.timer) { clearInterval(g.timer); g.timer = 0; if (A.sel < 0) scheda(); } }
 export async function massaggia(m) {
-  chiudiMassaggio(); A.sis = m.t === 'n' ? 'nervi' : 'muscoli'; A.zona = null; A.sel = -1; A.solo = true; A.via = []; A.giro = null; A.inserzioni = false; A.scava = false; A.strati = { ossa: 1 };
+  chiudiMassaggio(); A.sis = m.t === 'n' ? 'nervi' : 'muscoli'; A.liv = []; A.lato = 0; A.zona = null; A.sel = -1; A.solo = true; A.via = []; A.giro = null; A.inserzioni = false; A.scava = false; A.strati = { ossa: 1 };
   if (m.t === 'n') A.strati.muscoli = 1;
   $('sistema').value = A.sis; $('strati').hidden = false; $('cerca').value = ''; elenco(); mostraLato('scheda', 'mezzo');
   A.mas = { m, k: 0, oro: [], rosso: nodiDi(m.e).flatMap(meshDi), sopra: new Set(m.nervo && m.k !== 'plesso' ? nodiDi([m.nervo]).flatMap(meshDi) : []), timer: 0, resta: 0 }; passoMassaggio(0);

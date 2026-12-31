@@ -2,6 +2,7 @@
 import * as T from '../lib/three.module.js';
 import { OrbitControls } from '../lib/OrbitControls.js';
 import { D } from './dati.js';
+import { TINTE } from './sezioni.js';
 
 const W = 128, H = 32;
 const VERT = `
@@ -22,12 +23,13 @@ void main(){
   if(modo!=uPasso) gl_Position=vec4(2.,2.,2.,1.);
 }`;
 const FRAG = `
-flat varying vec4 vS; flat varying vec3 vC; flat varying float vId; varying vec3 vN; varying vec3 vP; uniform float uPasso; uniform vec3 uVelo; uniform float uForza;
+flat varying vec4 vS; flat varying vec3 vC; flat varying float vId; varying vec3 vN; varying vec3 vP; uniform float uPasso; uniform vec3 uVelo; uniform float uForza; uniform vec3 uSez[${TINTE.length}];
 void main(){
   vec3 n=normalize(vN); vec3 v=normalize(-vP); if(dot(n,v)<0.) n=-n;
   float fr=1.-max(dot(n,v),0.);
   if(uPasso<1.5){ gl_FragColor=vec4(uVelo,(.03+.34*pow(fr,2.2))*uForza); return; }
-  vec3 c=pow(vC,vec3(2.2)); float g=vS.g*255.;
+  vec3 c=pow(vC,vec3(2.2)); float g=vS.g*255.; int z=int(vS.b*255.+.5);
+  if(z>0) c=mix(c,uSez[z-1],.8);
   if(g>.5){ vec3 h=g<1.5?vec3(1.,.55,.02):g<2.5?vec3(.85,.03,.03):g<3.5?vec3(.02,.2,.85):g<4.5?mix(c,vec3(1.,.8,.4),.4):g<5.5?vec3(.05,.5,.16):g>9.5?vec3(.02,.2,.85):g>8.5?vec3(.85,.03,.03):g>7.5?vec3(1.,.62,.0):vec3(.7,.02,.1); c=g>3.5&&g<4.5?h:mix(c,h,.82); }
   float k=max(dot(n,normalize(vec3(-.45,.65,.75))),0.), f=max(dot(n,normalize(vec3(.8,.1,.5))),0.), a=.5+.5*n.y;
   vec3 o=c*(k*1.25*vec3(1.,.97,.92)+f*.32*vec3(.8,.88,1.)+mix(vec3(.15,.12,.11),vec3(.36,.37,.4),a));
@@ -65,7 +67,7 @@ export class Scena {
     r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     this.s = new T.Scene(); this.cam = new T.PerspectiveCamera(28, 1, .01, 20); this.cam.position.set(0, .95, 4.2);
     this.o = new OrbitControls(this.cam, canvas); this.o.target.set(0, .88, 0); this.o.enableDamping = true; this.o.dampingFactor = .12; this.o.minDistance = .06; this.o.maxDistance = 6.6; this.o.zoomToCursor = true;
-    this.o.addEventListener('change', () => this.sporca()); this.o.addEventListener('start', () => { this.volo = null; });
+    this.o.addEventListener('change', () => this.sporca()); this.o.addEventListener('start', () => { this.volo = null; this.mossa?.(true); }); this.o.addEventListener('end', () => this.mossa?.(false));
     this.dati = new Uint8Array(W * H * 4); this.st = new T.DataTexture(this.dati, W, H); this.st.needsUpdate = true;
     const pal = new Uint8Array(256 * 4), n = D.pal.length; D.tinteFem = n;
     // le tinte del modello femminile hanno una tavolozza propria
@@ -76,7 +78,7 @@ export class Scena {
     const tx = a => { const t = new T.DataTexture(a, 256, 1); t.needsUpdate = true; return t; };
     this.velo = { value: new T.Color(.45, .38, .3), forza: { value: 1 } };
     const fini = k => { const c = D.chunks.filter(x => x.s === k); return [Math.min(...c.map(x => x.a)), Math.max(...c.map(x => x.a + x.n))]; };
-    const uf = { uFini: { value: new T.Vector4(...fini('lymphoid'), ...fini('nervous')) }, uPixel: this.pixel = { value: 0 } };
+    const uf = { uSez: { value: TINTE.map(h => new T.Color(h)) }, uFini: { value: new T.Vector4(...fini('lymphoid'), ...fini('nervous')) }, uPixel: this.pixel = { value: 0 } };
     const mat = (p, t) => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, side: T.DoubleSide, transparent: p === 1, depthWrite: p !== 1, uniforms: { uStato: { value: this.st }, uTinte: { value: t }, uPasso: { value: p }, uVelo: this.velo, uForza: this.velo.forza, ...uf } });
     const a = tx(pal), b = tx(pf); this.m = [[mat(2, a), mat(1, a)], [mat(2, b), mat(1, b)]];
     this.mp = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: PICK, side: T.DoubleSide, uniforms: { uStato: { value: this.st }, uTinte: { value: a }, uPasso: { value: 2 }, ...uf } });
@@ -97,7 +99,7 @@ export class Scena {
     if (this.sporco) { this.sporco = false; this.r.render(this.s, this.cam); this.dopo?.(); }
   }
   // stato: modo 0 nascosto, 1 velato, 2 pieno; luce 1 scelto, 2 origine, 3 inserzione, 4 sotto il puntatore, 5 giusto, 6 sbagliato
-  stato(f) { this.dati.fill(0); f((m, modo, luce = 0) => { const i = m * 4; this.dati[i] = [0, 128, 255][modo]; this.dati[i + 1] = luce; }); this.st.needsUpdate = true; this.velati = null; this.sopra = -1; this.sporca(); }
+  stato(f) { this.dati.fill(0); f((m, modo, luce = 0, sez = 0) => { const i = m * 4; this.dati[i] = [0, 128, 255][modo]; this.dati[i + 1] = luce; this.dati[i + 2] = sez; }); this.st.needsUpdate = true; this.velati = null; this.sopra = -1; this.sporca(); }
   luce(m, l) { if (m >= 0) { this.dati[m * 4 + 1] = l; this.st.needsUpdate = true; this.sporca(); } }
   accarezza(m) { if (m === this.sopra) return; if (this.sopra >= 0 && this.dati[this.sopra * 4 + 1] === 4) this.luce(this.sopra, 0); this.sopra = m; if (m >= 0 && !this.dati[m * 4 + 1]) this.luce(m, 4); }
   tocca(x, y) {
@@ -126,6 +128,7 @@ export class Scena {
   }
   vista(d) { const v = this.volo, l = this.cam.position.distanceTo(this.o.target); const c = (v ? v.b : this.o.target).toArray(); const da = this.cam.position.clone().sub(this.o.target); const db = new T.Vector3(...d).normalize(); if (db.dot(da.clone().normalize()) < -.95) da.add(new T.Vector3(da.z || 1, 0, -da.x).multiplyScalar(.3)); this.volo = { a: this.o.target.clone(), b: new T.Vector3(...c), da: da.normalize(), db, la: l, lb: v ? v.lb : l, ms: matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 750 }; this.sporca(); }
   zoom(k) { const d = this.cam.position.clone().sub(this.o.target); this.volo = { a: this.o.target.clone(), b: this.o.target.clone(), da: d.clone().normalize(), db: d.clone().normalize(), la: d.length(), lb: Math.max(.08, Math.min(5.8, d.length() * k)), ms: 220 }; this.sporca(); }
+  proietta(b) { const v = new T.Vector3(b[0] / 1000, b[1] / 1000, b[2] / 1000).project(this.cam); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; }
   schermo(m) { const b = D.box[m]; if (!b) return null; const v = new T.Vector3(b[0] / 1000, b[1] / 1000, b[2] / 1000).project(this.cam); return v.z > 1 ? null : [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h]; }
 
   // carica i file che contengono le mesh richieste

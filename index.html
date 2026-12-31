@@ -43,14 +43,15 @@
     <label for="sistema">Apparato</label><select id="sistema"></select>
     <label for="cerca">Cerca</label><input id="cerca" type="search" placeholder="Nome italiano, latino o inglese" autocomplete="off">
     <label id="dovunque" hidden><input id="cercaTutto" type="checkbox" checked> In tutti gli apparati</label>
-    <button id="zona" hidden></button><p id="conta"></p><div id="albero"></div>
+    <button id="zona" hidden></button><p id="conta"></p><div id="albero"></div><button id="completo"></button>
   </aside>
   <section id="palco">
     <div id="fumetto" hidden></div><div id="attesa" role="status" hidden></div>
-    <div id="strati" aria-label="Strati da aggiungere"></div>
+    <div id="targhe" hidden><svg id="linee" aria-hidden="true"></svg><div id="nomi"></div><button id="altri" hidden></button></div>
+    <div id="alto"><div id="strati" role="group" aria-label="Strati da mostrare o togliere"></div><nav id="sentiero" aria-label="Livello"></nav></div>
     <div id="barra"><button id="togliscelta" hidden>Ripristina</button><button data-c="davanti">Davanti</button><button data-c="dietro">Dietro</button><button data-c="sinistra">Sinistra</button><button data-c="destra">Destra</button><button data-c="piu" aria-label="Avvicina">+</button><button data-c="meno" aria-label="Allontana">−</button><button id="scava" data-c="scava" aria-pressed="false">Togli toccando</button><button id="annulla" data-c="annulla" disabled>Annulla</button><button data-c="grande" id="grande" aria-pressed="false">Ingrandisci</button><button id="fine" data-c="fine">Dettaglio alto</button></div>
   </section>
-  <div id="linguette" role="tablist"><button role="tab" data-l="elenco" aria-selected="true">Elenco</button><button role="tab" data-l="scheda" aria-selected="false">Scheda</button><button id="foglio" aria-label="Apri o chiudi il pannello"></button></div>
+  <div id="linguette" role="tablist"><button role="tab" data-l="elenco" aria-selected="true">Sezioni</button><button role="tab" data-l="scheda" aria-selected="false">Scheda</button><button id="foglio" aria-label="Apri o chiudi il pannello"></button></div>
   <aside id="scheda" aria-live="polite"></aside>
 </main>
 
